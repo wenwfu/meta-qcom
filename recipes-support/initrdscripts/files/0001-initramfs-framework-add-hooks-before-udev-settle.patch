@@ -1,0 +1,30 @@
+From: Wenwen Fu <wenwfu@qti.qualcomm.com>
+Subject: [PATCH] initramfs-framework: add hooks before udev settle
+
+Modules that need additional devices coldplugged cannot enqueue them
+until the udev module has finished its initial settle. This forces an
+additional queue wait.
+
+Run registered UDEV_TRIGGER_HOOKS after the initial trigger and before
+settle so modules can share the existing coldplug wait.
+
+Upstream-Status: Pending
+Assisted-by: Codex:GPT-6
+Signed-off-by: Wenwen Fu <wenwfu@qti.qualcomm.com>
+---
+ udev | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/udev b/udev
+--- a/udev
++++ b/udev
+@@ -88,5 +88,9 @@
+ 	else
+ 		udevadm trigger --action=add
+ 	fi
++	# Let modules enqueue additional devices before waiting for coldplug.
++	for udev_trigger_hook in ${UDEV_TRIGGER_HOOKS:-}; do
++		"$udev_trigger_hook"
++	done
+ 	udevadm settle
+ }
