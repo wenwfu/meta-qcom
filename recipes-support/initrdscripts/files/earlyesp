@@ -1,0 +1,54 @@
+#!/bin/sh
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: MIT
+# Enable with initramfs.esp-partlabel=<GPT partition label>.
+
+earlyesp_enabled() {
+	earlyesp_label=${bootparam_initramfs_esp_partlabel:-@EARLYESP_PARTLABEL@}
+	# Keep the label safe to embed literally in a udev rule.
+	case "$earlyesp_label" in
+		""|off|*[!A-Za-z0-9_.-]*) return 1 ;;
+	esac
+	[ "${#earlyesp_label}" -le 36 ]
+}
+
+earlyesp_trigger() {
+	if ! udevadm trigger --type=devices --action=add "$earlyesp_path"; then
+		msg "WARNING: Could not trigger early ESP processing; continuing normal boot."
+	fi
+	return 0
+}
+
+earlyesp_run() {
+	earlyesp_path=
+	# Read the kernel PARTNAME, without needing a udev database, filesystem
+	# scan, efivarfs mount or a fixed disk name.
+	for earlyesp_candidate in /sys/class/block/*; do
+		[ -r "$earlyesp_candidate/partition" ] || continue
+		[ -r "$earlyesp_candidate/uevent" ] || continue
+		earlyesp_candidate_label=
+		while IFS='=' read -r earlyesp_key earlyesp_value; do
+			[ "$earlyesp_key" = "PARTNAME" ] && earlyesp_candidate_label=$earlyesp_value
+		done < "$earlyesp_candidate/uevent"
+		[ "$earlyesp_candidate_label" = "$earlyesp_label" ] || continue
+		# Never choose an arbitrary disk when partition labels are duplicated.
+		[ -z "$earlyesp_path" ] || return 0
+		earlyesp_path=$earlyesp_candidate
+	done
+	[ -n "$earlyesp_path" ] || return 0
+
+	# Install before udevd starts so no rule reload is needed. /etc here
+	# belongs to the initramfs; only the resulting /run/udev state survives
+	# switch_root. Let blkid validate both the GPT type and filesystem.
+	mkdir -p /etc/udev/rules.d || return 0
+	if ! printf '%s\n' \
+		'ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", \' \
+		"ENV{PARTNAME}==\"$earlyesp_label\", \\" \
+		'ENV{ID_PART_ENTRY_TYPE}=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b", \' \
+		'ENV{ID_FS_TYPE}=="vfat", TAG+="systemd"' \
+		> /etc/udev/rules.d/99-early-esp.rules; then
+		return 0
+	fi
+	# Enqueue the ESP before the udev module's existing coldplug wait.
+	UDEV_TRIGGER_HOOKS="${UDEV_TRIGGER_HOOKS:-} earlyesp_trigger"
+}
