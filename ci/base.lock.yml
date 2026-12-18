@@ -3,7 +3,7 @@ header:
 overrides:
     repos:
         oe-core:
-            commit: 7e9debc901dc4d246c2d6da3628fda662956460d
+            commit: 2351ed5c6d4cfc44f3501a3613f99a195bc13ebe
         bitbake:
             commit: cb9e4d26cbb11fcf0c063366e3e3cba4fd642588
         meta-arm:
